@@ -1,0 +1,34 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Rust / Tauri build artifacts & binaries
+**/target/
+*.exe
+*.dll
+*.pdb
+
+# Local model weights & binaries (download separately)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.onnx
+Local-AI-Humanizer/bin/
+Local-AI-Humanizer/model/
+Local-AI-Detector/model/
+Local-AI-Detector/model-9b/
+Local-AI-Detector/model-desklib-academic/
+
+# Runtime state, secrets & logs
+bridge_config.json
+history.json
+history.json.*
+bridge.pid
+.gpu.lock
+*.log
+.DS_Store
+Thumbs.db

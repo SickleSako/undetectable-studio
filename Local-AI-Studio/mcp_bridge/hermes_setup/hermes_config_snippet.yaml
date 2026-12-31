@@ -1,0 +1,8 @@
+mcp_servers:
+  local_humanizer:
+    url: "http://127.0.0.1:8765/mcp"
+    headers:
+      Authorization: "Bearer ${LOCAL_HUMANIZER_TOKEN}"
+    timeout: 30
+    connect_timeout: 3
+    keepalive_interval: 30

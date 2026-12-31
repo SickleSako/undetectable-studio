@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+  --canvas: #080A0D;
+  --nav: #0B0E12;
+  --editor: #10151B;
+  --raised: #161C23;
+  --hover: #202934;
+  --line: #29323D;
+  --edge: #394553;
+  --text: #E7EDF4;
+  --sub: #ABB7C5;
+  --mint: #5EE1C7;
+  --ink: #061310;
+  --warning: #F5C76B;
+  --error: #FF879A;
+  --accent: #A9B4FF;
+  --glass: color-mix(in srgb,var(--mint) 9%,var(--editor));
+  --border: 1px solid var(--line);
+  --radius: 12px;
+  --mono: "Cascadia Code","Cascadia Mono",Consolas,monospace;
+  --font-size: 16px;
+  --gap: clamp(12px,1.3vw,22px);
+  font: 14px/1.5 "Segoe UI Variable","Segoe UI",sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: var(--canvas);
+  color: var(--text);
+  accent-color: var(--mint);
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --canvas: #EEF2F6;
+  --nav: #FAFCFD;
+  --editor: #FFFFFF;
+  --raised: #F4F7FA;
+  --hover: #E4ECF2;
+  --line: #CED8E0;
+  --edge: #98AABA;
+  --text: #122134;
+  --sub: #445870;
+  --mint: #026956;
+  --ink: #FFFFFF;
+  --warning: #8B5200;
+  --error: #AD1D3D;
+  --accent: #424DA1;
+}
+:root[data-theme=contrast] {
+  --canvas: #000;
+  --nav: #000;
+  --editor: #050505;
+  --raised: #111;
+  --hover: #252525;
+  --line: #9BAABC;
+  --edge: white;
+  --text: white;
+  --sub: #E5EFFF;
+  --mint: #79FFE1;
+}
+@media (prefers-contrast: more) {
+  :root { --line: var(--sub); --edge: var(--text); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) {
+  button[aria-pressed=true], button[aria-selected=true], button[aria-current] { outline: 2px solid Highlight; }
+}

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local AI Studio</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body data-page="studio">
+<header class="masthead">
+  <strong class="brand" data-icon="brand">Local AI Studio</strong>
+  <nav aria-label="Workspace">
+    <button data-page="studio" data-icon="pen" aria-current="page">Studio</button>
+    <button data-page="queue" data-icon="layers">Queue <small id="queue-count" hidden></small></button>
+    <button data-page="library" data-icon="books">Library</button>
+    <button data-page="models" data-icon="cube">Models</button>
+  </nav>
+  <span class="spacer"></span>
+  <span class="local" data-icon="shield">Local processing</span>
+  <button data-icon="settings" id="settings" class="icon flat" aria-label="Settings" title="Settings"></button>
+</header>
+<main>
+  <section id="studio" aria-label="Studio">
+    <div class="docbar row">
+      <span data-icon="file" class="muted"></span>
+      <input id="title" aria-label="Document title" value="Untitled document" maxlength="120">
+      <span id="revision" class="tag">v1</span>
+      <span class="spacer"></span>
+      <button id="focus" class="flat" aria-pressed="false" data-icon="focus">Focus</button>
+      <button id="snapshot" class="flat" data-icon="save">Snapshot</button>
+      <button id="import" data-icon="upload" title="Import plain text. Use Queue to preserve DOCX structure.">Import</button>
+      <button id="export" data-icon="download" aria-haspopup="dialog">Export</button>
+      <button id="inspect-toggle" class="icon" data-icon="panel" aria-label="Toggle analysis panel" title="Toggle analysis panel" aria-controls="inspector" aria-expanded="true"></button>
+    </div>
+    <div class="workgrid">
+      <div class="work">
+        <div class="toolbar row wrap">
+          <label class="picker" data-icon="cube"><select id="model" aria-label="Humanizer model"><option value="humanizer-12b">Humanizer 12B</option></select></label>
+          <label class="picker" data-icon="type"><select id="level" aria-label="Reading level" title="Reading level">
+            <option value="default">Default</option><option value="high_school">High School</option><option value="college">College</option><option value="professional">Professional</option>
+          </select></label>
+          <button id="budget" data-icon="target" aria-haspopup="dialog">Flexible</button>
+          <button id="protect" data-icon="shield" aria-controls="protections" aria-expanded="true" title="Protections" aria-label="Protections" class="icon"></button>
+          <span class="spacer"></span>
+          <button id="analyze" data-icon="scan" title="Analyze the draft, or the source if the draft is empty" data-run>Analyze</button>
+          <button id="rewrite" class="primary" data-icon="spark" title="Rewrite source (Ctrl+Enter in the editor)" data-run>Rewrite</button>
+        </div>
+        <div id="protections" class="row wrap" role="group" aria-label="Protected content">
+          <button class="chip" id="quotes" aria-pressed="true">Quotes</button>
+          <button class="chip" id="citations" aria-pressed="true">Citations</button>
+          <button class="chip" disabled data-icon="lock" title="Always protected by the worker">Numbers &amp; units</button>
+          <button class="chip" disabled data-icon="lock" title="Always protected by the worker">URLs</button>
+          <button class="chip" id="works" aria-pressed="true" title="Exclude Works Cited, References or Bibliography and following lines">Works Cited</button>
+          <button class="chip" id="terms" data-icon="plus" aria-haspopup="dialog">Locked terms</button>
+          <span id="term-tags" class="row wrap"></span>
+        </div>
+        <div id="pane-switch" class="segmented" role="group" aria-label="Visible editor">
+          <button aria-pressed="true" data-pane="source">Source</button><button aria-pressed="false" data-pane="draft">Draft</button>
+        </div>
+        <div class="editors" data-pane="source">
+          <section class="paper" aria-labelledby="source-heading">
+            <header class="row">
+              <h2 id="source-heading" data-icon="file">Source</h2><span class="spacer"></span>
+              <button id="paste" class="flat" data-icon="clipboard">Paste</button>
+              <button id="clear" class="icon flat" data-icon="trash" title="Clear document" aria-label="Clear document"></button>
+            </header>
+            <textarea id="source" aria-labelledby="source-heading" spellcheck="false" placeholder="Paste or type your original text here…"></textarea>
+            <footer class="row"><span id="source-count"></span><span class="spacer"></span>
+              <button class="flat" data-icon="lock" id="lock-phrase" title="Select text in either editor first">Lock phrase</button>
+            </footer>
+          </section>
+          <section class="paper draft" aria-labelledby="draft-heading">
+            <header class="row">
+              <h2 id="draft-heading" data-icon="pen">Draft</h2><span class="spacer"></span>
+              <div role="tablist" aria-label="Draft view" class="segmented" id="overlays">
+                <button role="tab" id="edit-tab" aria-controls="edit" aria-selected="true">Edit</button>
+                <button role="tab" id="heat-tab" aria-controls="heat" aria-selected="false" tabindex="-1">Heatmap</button>
+                <button role="tab" id="diff-tab" aria-controls="diff" aria-selected="false" tabindex="-1">Word diff</button>
+              </div>
+              <button id="copy" class="icon flat" data-icon="copy" title="Copy draft" aria-label="Copy draft"></button>
+            </header>
+            <div id="stale" class="warning" role="status" hidden>Scores are stale. Analyze again to refresh.</div>
+            <div id="edit" role="tabpanel" aria-labelledby="edit-tab">
+              <textarea id="draft" aria-labelledby="draft-heading" spellcheck="false"></textarea>
+              <div class="empty-art" aria-hidden="true">
+                <span data-icon="draft"></span><strong>Your draft will appear here</strong>
+                <span>Rewrite your source or start typing.</span>
+              </div>
+            </div>
+            <div hidden id="heat" role="tabpanel" aria-labelledby="heat-tab" tabindex="0"></div>
+            <div hidden id="diff" role="tabpanel" aria-labelledby="diff-tab" tabindex="0"></div>
+            <footer class="row">
+              <span id="draft-count"></span><meter id="meter" min="0" max="1" value="0" hidden aria-label="Word target"></meter>
+              <span id="remaining"></span><span class="spacer"></span>
+              <button id="undo" class="flat icon" data-icon="undo" title="Undo edit" aria-label="Undo edit"></button>
+              <button id="redo" class="flat icon" data-icon="redo" title="Redo edit" aria-label="Redo edit"></button>
+            </footer>
+          </section>
+        </div>
+        <div id="hint" class="row"><span data-icon="info">Studio imports plain text. Use Queue to keep DOCX structure.</span><span class="spacer"></span><span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> Rewrite</span></div>
+      </div>
+      <aside id="inspector" aria-label="Analysis">
+        <header class="row"><h2 data-icon="activity">Analysis</h2><span class="spacer"></span><span id="scope" class="tag">No scan</span>
+          <button id="close-inspector" aria-label="Close analysis panel" data-icon="x" class="icon flat"></button>
+        </header>
+        <div class="inspector-body">
+          <div id="scores"></div>
+          <section id="sentence" hidden aria-label="Sentence inspector"></section>
+          <div id="flagged"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section id="queue" hidden class="page" aria-labelledby="q-title">
+    <header class="row wrap"><h1 id="q-title">Queue</h1><span class="spacer"></span>
+      <button id="add-files" data-icon="plus">Add documents</button>
+      <button id="scan-files" data-run data-icon="scan">Scan all</button>
+      <button id="run-files" class="primary" data-run data-icon="play">Start queue (0)</button>
+    </header>
+    <div class="row wrap"><div class="segmented" id="filters" role="group" aria-label="Queue filters">
+      <button aria-pressed="true">All</button><button aria-pressed="false">Desktop</button><button aria-pressed="false">Agents</button><button aria-pressed="false">Review</button><button aria-pressed="false">Completed</button>
+    </div><span class="spacer"></span><span id="agent-state"></span><button id="refresh-queue" data-icon="refresh" aria-label="Refresh agent jobs" class="flat icon"></button></div>
+    <details class="card"><summary>Batch options</summary>
+      <div class="fields">
+        <label>Format<select id="format"><option value="preserve">Preserve</option><option value="strip_ai">Strip AI formatting</option><option value="mla">MLA</option><option value="apa">APA</option><option value="clean">Clean</option></select></label>
+        <label><input type="checkbox" id="remove-images">Remove images</label>
+        <label><input type="checkbox" id="remove-breaks">Remove page breaks</label>
+        <label><input type="checkbox" id="batch-strict">Require strict 9B</label>
+        <label>Max rerolls<input type="number" id="rerolls" value="2" min="0" max="4" required></label>
+        <label>Locked terms, one per line<textarea id="batch-terms" rows="2"></textarea></label>
+        <label>Count scope<select id="count-scope"><option value="all">Entire document</option><option value="body_only">Body only</option></select></label>
+        <div id="batch-budget" class="budget-fields"></div>
+      </div>
+      <p>Removing images or page breaks changes document layout. Studio model, reading level and detector settings apply to every file.</p>
+      <button data-folder data-icon="folder">Output folder</button> <span class="folder"></span>
+    </details>
+    <div class="row wrap"><span id="queue-summary" role="status"></span><span class="spacer"></span>
+      <button id="flagged-run" data-run>Humanize flagged</button><button id="clear-queue">Clear desktop</button></div>
+    <div class="split">
+      <div><div id="rows"></div><div class="drop" id="drop" data-icon="upload">Drop DOCX, TXT or Markdown files here</div></div>
+      <aside class="card" id="file-details" aria-label="Job details">Select a file or agent job to inspect it.</aside>
+    </div>
+  </section>
+  <section id="library" hidden class="page" aria-labelledby="l-title">
+    <header class="row wrap"><h1 id="l-title">Library</h1><span id="health" class="tag" role="status"></span><span class="spacer"></span>
+      <button id="undo-history" data-icon="undo">Undo</button><button id="clear-history" data-icon="trash">Clear library</button></header>
+    <div id="backup" role="alert" hidden class="warning"></div>
+    <div class="row wrap">
+      <input type="search" id="search" placeholder="Find a document…" aria-label="Find a document">
+      <select id="kind" aria-label="Filter history"><option value="">All entries</option><option value="rewrite">Rewrites</option><option value="scan">Scans</option><option value="batch">Batch runs</option><option value="snapshot">Snapshots</option></select>
+      <span class="spacer"></span>
+      <label><input type="checkbox" id="private">Save metadata only</label>
+      <label>Keep <input id="retention" type="number" min="1" max="500" required> entries</label>
+    </div>
+    <div id="history"></div>
+  </section>
+  <section id="models" hidden class="page" aria-labelledby="m-title">
+    <header class="row wrap"><h1 id="m-title">Models &amp; settings</h1><span class="spacer"></span>
+      <button data-engine="start" data-icon="play">Warm model</button><button data-engine="stop">Stop server</button>
+      <button id="registry-refresh" data-icon="refresh">Refresh</button></header>
+    <div class="row wrap"><span class="server-state"></span><span class="outcome" role="status"></span></div>
+    <h2>Humanizers</h2><div class="cards" id="humanizers"></div>
+    <h2>Detectors</h2><div class="cards" id="detectors"></div>
+    <div class="card fields">
+      <label>Primary detector<select id="primary"></select></label>
+      <label><input type="checkbox" id="strict">Require strict 9B acceptance</label>
+      <label>Reading level<select id="reading"></select></label>
+      <label>Context requested<input id="ctx" type="number" min="512" max="131072" required></label>
+      <label>Candidates<input id="best" type="number" min="1" max="6" required></label>
+      <label>Seed<input id="seed" type="text" inputmode="numeric" required></label>
+      <span id="effective"></span>
+    </div>
+    <h2 id="preferences">Workspace</h2>
+    <div class="card fields">
+      <label>Theme<select id="theme"><option value="dark">OLED dark</option><option value="light">Light</option><option value="contrast">High contrast</option></select></label>
+      <label>Editor font <output id="size-label"></output><input type="range" id="size" min="13" max="24"></label>
+      <div><button data-folder data-icon="folder">Output folder</button> <button id="reset-folder">Default</button><p class="folder"></p></div>
+    </div>
+    <div class="card"><h2>OpenBot &amp; Hermes</h2><p>Loopback · 127.0.0.1:8765 · Agent jobs share GPU access with Studio. Stop a warm desktop server to release it.</p>
+      <button data-drawer>Engine &amp; bridge</button></div>
+  </section>
+</main>
+<footer id="status" class="row">
+  <span id="job" role="status">Ready</span><progress id="progress" max="100" hidden></progress>
+  <button id="cancel" hidden>Cancel</button><span id="words"></span><span class="spacer"></span>
+  <button data-drawer id="loaded" data-icon="cube">Inference unknown</button>
+  <button data-drawer id="gpu" title="GPU telemetry">GPU —</button>
+  <button data-drawer id="bridge" title="Loopback 127.0.0.1:8765">Bridge —</button>
+  <button data-drawer data-icon="activity">Engine</button>
+</footer>
+<dialog id="engine" aria-labelledby="engine-title">
+  <header class="row"><h1 id="engine-title">Engine &amp; MCP</h1><span class="spacer"></span><button data-close class="icon flat" data-icon="x" aria-label="Close"></button></header>
+  <section class="card"><h2 id="gpu-name">GPU</h2><p id="telemetry"></p><meter id="vram" value="0" max="1" aria-label="VRAM used"></meter></section>
+  <section class="card"><h2>Local inference</h2><p class="server-state"></p>
+    <div class="row wrap"><button data-engine="start">Start warm server</button><button data-engine="stop">Stop warm server</button></div>
+    <div class="table-wrap"><table><caption>Owned processes</caption><thead><tr><th>PID</th><th>Owner</th><th>Model</th><th>Port</th><th>Status</th></tr></thead><tbody id="processes"></tbody></table></div>
+  </section>
+  <section class="card"><h2>OpenBot &amp; Hermes · MCP</h2><p id="bridge-info"></p>
+    <div class="row wrap"><button data-engine="unload">Unload bridge VRAM</button><button data-engine="restart">Restart bridge</button></div></section>
+  <p class="outcome" role="status"></p>
+  <div class="row wrap"><h2>Diagnostics</h2><span class="spacer"></span><button id="report" data-icon="copy">Copy report</button><button id="clear-log">Clear log</button></div>
+  <ol id="events"></ol>
+</dialog>
+<dialog id="target-dialog" aria-labelledby="target-title">
+  <form id="target-form"><h2 id="target-title">Word target</h2><div id="studio-budget" class="budget-fields"></div>
+    <div class="row"><button type="button" data-close>Cancel</button><button class="primary">Apply</button></div></form>
+</dialog>
+<dialog id="term-dialog" aria-labelledby="term-title"><form id="term-form"><h2 id="term-title">Locked terms</h2>
+  <label>One phrase per line<textarea id="custom" rows="6" autofocus></textarea></label>
+  <div class="row"><button type="button" data-close>Cancel</button><button class="primary">Save terms</button></div></form>
+</dialog>
+<dialog id="save-dialog" aria-labelledby="save-title"><h2 id="save-title">Export text</h2>
+  <p id="save-note"></p><div class="row"><button data-save="docx">DOCX</button><button data-save="txt">TXT</button><button data-save="md">Markdown</button><button data-close>Cancel</button></div>
+</dialog>
+<dialog id="confirm"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-note"></p>
+  <div class="row"><button value="cancel" autofocus>Cancel</button><button class="primary" value="yes">Continue</button></div></form></dialog>
+<div id="notices" role="status" aria-live="polite"></div>
+</body>
+</html>
