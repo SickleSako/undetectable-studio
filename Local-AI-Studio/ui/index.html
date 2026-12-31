@@ -8,17 +8,25 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body data-page="studio">
-<header class="masthead">
-  <strong class="brand" data-icon="brand">Undetectable Studio</strong>
+<header class="masthead" data-tauri-drag-region>
+  <strong class="brand" data-tauri-drag-region>
+    <img src="icon.png" alt="" class="brand-icon" data-tauri-drag-region>
+    <span data-tauri-drag-region>Undetectable Studio</span>
+  </strong>
   <nav aria-label="Workspace">
     <button data-page="studio" data-icon="pen" aria-current="page">Studio</button>
     <button data-page="queue" data-icon="layers">Queue <small id="queue-count" hidden></small></button>
     <button data-page="library" data-icon="books">Library</button>
     <button data-page="models" data-icon="cube">Models</button>
   </nav>
-  <span class="spacer"></span>
-  <span class="local" data-icon="shield">Local processing</span>
+  <span class="spacer" data-tauri-drag-region></span>
+  <span class="local" data-icon="shield" data-tauri-drag-region>Local</span>
   <button data-icon="settings" id="settings" class="icon flat" aria-label="Settings" title="Settings"></button>
+  <div class="win-controls" aria-label="Window controls">
+    <button id="win-min" class="win-btn" data-icon="winMin" aria-label="Minimize" title="Minimize"></button>
+    <button id="win-max" class="win-btn" data-icon="winMax" aria-label="Maximize" title="Maximize"></button>
+    <button id="win-close" class="win-btn win-close" data-icon="winClose" aria-label="Hide to tray" title="Hide to tray"></button>
+  </div>
 </header>
 <main>
   <section id="studio" aria-label="Studio">

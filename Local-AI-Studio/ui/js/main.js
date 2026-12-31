@@ -18,6 +18,12 @@ function shell() {
   $("settings").addEventListener("click",()=>{
     navigate("models"); $("preferences").scrollIntoView();
   });
+  const win = window.__TAURI__?.window?.getCurrentWindow?.();
+  if (win) {
+    $("win-min").addEventListener("click",()=>win.minimize().catch(()=>{}));
+    $("win-max").addEventListener("click",()=>win.toggleMaximize().catch(()=>{}));
+    $("win-close").addEventListener("click",()=>win.close().catch(()=>{}));
+  }
 }
 function recover(data,late,id) {
   if (data.files) return saveVersion("batch",{title:"Recovered batch",source:"",draft:""},data,false,id);

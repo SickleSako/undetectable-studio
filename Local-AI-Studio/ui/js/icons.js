@@ -29,7 +29,10 @@ const paths = {
   activity:"M2 12h5l3-9 4 18 3-9h5", play:"M6 4v16l14-8z",
   refresh:"M4 11a8 8 0 0 1 14-4l2 2m0-6v6h-6M20 13a8 8 0 0 1-14 4l-2-2m0 6v-6h6",
   folder:"M2 5h8l2 2h10v13H2z",
-  draft:"M15 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7M8 11h4m-4 4h7M18 1q0 6-5 6 5 0 5 5 0-5 5-5-5 0-5-6Z"
+  draft:"M15 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7M8 11h4m-4 4h7M18 1q0 6-5 6 5 0 5 5 0-5 5-5-5 0-5-6Z",
+  winMin:"M5 12h14",
+  winMax:"M5 5h14v14H5z",
+  winClose:"M6 6l12 12M18 6 6 18"
 };
 export function icons() {
   for (const node of all("[data-icon]")) {

@@ -11,13 +11,15 @@
     "windows": [
       {
         "label": "main",
-        "title": "Undetectable Studio — Humanizer & Detector",
+        "title": "Undetectable Studio",
         "width": 1340,
         "height": 860,
         "minWidth": 960,
         "minHeight": 640,
         "center": true,
         "resizable": true,
+        "decorations": false,
+        "shadow": true,
         "dragDropEnabled": true
       }
     ],

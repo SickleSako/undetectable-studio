@@ -11,7 +11,9 @@ use std::process::{Child, Command, Stdio};
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 #[cfg(windows)]
@@ -576,10 +578,164 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     Ok(())
 }
 
+fn show_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
+        .setup(|app| {
+            let open_item =
+                MenuItem::with_id(app, "open", "Open Undetectable Studio", true, None::<&str>)?;
+            let status_item = MenuItem::with_id(
+                app,
+                "bridge_status",
+                "MCP Bridge: Checking…",
+                false,
+                None::<&str>,
+            )?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
+            let restart_item = MenuItem::with_id(
+                app,
+                "restart_bridge",
+                "Restart MCP Bridge",
+                true,
+                None::<&str>,
+            )?;
+            let unload_item = MenuItem::with_id(
+                app,
+                "unload_vram",
+                "Unload Bridge VRAM",
+                true,
+                None::<&str>,
+            )?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
+            let quit_item =
+                MenuItem::with_id(app, "quit", "Quit Undetectable Studio", true, None::<&str>)?;
+
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &open_item,
+                    &status_item,
+                    &sep1,
+                    &restart_item,
+                    &unload_item,
+                    &sep2,
+                    &quit_item,
+                ],
+            )?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("undetectable-tray")
+                .tooltip("Undetectable Studio — Checking MCP Bridge…")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => show_main_window(app),
+                    "restart_bridge" => {
+                        let paths = app.state::<AppState>().paths.clone();
+                        std::thread::spawn(move || {
+                            let old = bridge::status(&paths);
+                            if old["busy"] == true || old["queue_depth"].as_u64().unwrap_or(0) > 0 {
+                                return;
+                            }
+                            if old["online"] == true {
+                                let _ =
+                                    bridge::call(&paths, "/api/studio/stop", Some(json!({})), 15000);
+                            }
+                            let script = paths.studio_dir.join("mcp_bridge/Start-MCP-Bridge.ps1");
+                            let _ = hidden_cmd("powershell.exe")
+                                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                                .arg(script)
+                                .arg("-Restart")
+                                .output();
+                        });
+                    }
+                    "unload_vram" => {
+                        let paths = app.state::<AppState>().paths.clone();
+                        std::thread::spawn(move || {
+                            let _ = bridge::call(
+                                &paths,
+                                "/api/studio/stop",
+                                Some(json!({"close_gui": false})),
+                                15000,
+                            );
+                        });
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main_window(tray.app_handle());
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let tray = tray_builder.build(app)?;
+
+            let poll_paths = app.state::<AppState>().paths.clone();
+            let poll_status_item = status_item.clone();
+            std::thread::spawn(move || loop {
+                let st = bridge::status(&poll_paths);
+                let online = st["online"] == true;
+                let busy = st["busy"] == true;
+                let q = st["queue_depth"].as_u64().unwrap_or(0);
+                let (label, tip) = if online {
+                    if busy || q > 0 {
+                        (
+                            format!("MCP Bridge: Busy ({} queued) · 127.0.0.1:8765", q),
+                            format!("Undetectable Studio — MCP Bridge Busy ({} queued)", q),
+                        )
+                    } else if let Some(model) =
+                        st["resident_gpu_model"].as_str().filter(|s| !s.is_empty())
+                    {
+                        (
+                            format!("MCP Bridge: Online ({}) · 127.0.0.1:8765", model),
+                            format!("Undetectable Studio — MCP Bridge Online ({})", model),
+                        )
+                    } else {
+                        (
+                            "MCP Bridge: Online · 127.0.0.1:8765".to_string(),
+                            "Undetectable Studio — MCP Bridge Online".to_string(),
+                        )
+                    }
+                } else {
+                    (
+                        "MCP Bridge: Offline".to_string(),
+                        "Undetectable Studio — MCP Bridge Offline".to_string(),
+                    )
+                };
+                let _ = poll_status_item.set_text(label);
+                let _ = tray.set_tooltip(Some(tip));
+                std::thread::sleep(Duration::from_secs(10));
+            });
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             bridge_job,
             get_model_registry,
