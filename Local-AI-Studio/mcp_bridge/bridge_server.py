@@ -308,7 +308,7 @@ class GPUResidentManager:
 
     Guarantees:
       - Zero VRAM leaks: terminating mesmer_worker.py or llama-server.exe releases 100% of VRAM.
-      - Pure CUDA execution for BOTH Humanizer-12B and Mesmer 4B/9B on 16 GB GPUs.
+      - Desklib can stay beside the humanizer and falls back to CPU on tight VRAM.
       - ~0.17s warm detections between repeated detect/verify calls.
       - Automatic idle VRAM unload after idle_unload_seconds of inactivity.
     """
@@ -442,7 +442,7 @@ class GPUResidentManager:
 
             self.checkpoint()
             model = SW.models.resolve(model_id)
-            if self._is_mesmer_alive():
+            if self._is_mesmer_alive() and self.mesmer_model != "desklib":
                 self._stop_mesmer_sync()
             if self.llama_proc and self.llama_proc.poll() is not None:
                 self._stop_managed_llama_sync()
@@ -464,6 +464,8 @@ class GPUResidentManager:
                 self._stop_managed_llama_sync()
             elif self.llama_proc:
                 self._stop_managed_llama_sync()
+            if self._is_mesmer_alive():
+                self._stop_mesmer_sync()
             bin_dir = LLAMA_SERVER_EXE.parent
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir};{env.get('PATH', '')}"
@@ -471,6 +473,7 @@ class GPUResidentManager:
             if os.name == "nt":
                 kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
+            slots = SW.HT.parallel_slots(ctx_size)
             log_fh = open(LLAMA_SERVER_LOG, "wb")
             try:
                 proc = OwnedProcess(
@@ -483,9 +486,9 @@ class GPUResidentManager:
                         "--port",
                         str(WARM_SERVER_PORT),
                         "-c",
-                        str(int(ctx_size)),
+                        str(ctx_size * slots),
                         "-np",
-                        "1",
+                        str(slots),
                         "-ngl",
                         "99",
                         "-fa",
@@ -552,11 +555,15 @@ class GPUResidentManager:
         with self._lock:
             self.touch()
             det_key = _normalize_detector_model(detector_model)
-            needed_gib = {"9b": 10.2, "4b": 5.6, "desklib": 2.0}[det_key]
+            needed_gib = {"9b": 10.2, "4b": 5.6, "desklib": 2.75}[det_key]
 
             if device_pref != "cpu" and self.llama_managed and is_warm_server_online():
                 if _query_free_vram_gib() < needed_gib:
-                    self._stop_managed_llama_sync(force_external=False)
+                    if det_key == "desklib":
+                        if self.mesmer_model != det_key or self.mesmer_device != "cuda":
+                            device_pref = "cpu"
+                    else:
+                        self._stop_managed_llama_sync(force_external=False)
 
             self.checkpoint()
 
@@ -1257,6 +1264,10 @@ async def exec_humanize_text(
     locked_terms: Optional[List[str]] = None,
     reading_level: str = "default",
     acceptance_policy: str = "primary_only",
+    rewrite_scope: str = "all",
+    assignment_safe: bool = False,
+    consensus_gate: bool = False,
+    cross_model_escalation: bool = False,
 ) -> Dict[str, Any]:
     if not text or not text.strip():
         raise ValueError("Input text cannot be empty.")
@@ -1279,6 +1290,10 @@ async def exec_humanize_text(
             "locked_terms": locked_terms,
             "reading_level": reading_level,
             "acceptance_policy": acceptance_policy,
+            "rewrite_scope": rewrite_scope,
+            "assignment_safe": assignment_safe,
+            "consensus_gate": consensus_gate,
+            "cross_model_escalation": cross_model_escalation,
             "text": text,
             "mode": worker_mode,
             "best_of": best_of,
@@ -1305,6 +1320,8 @@ async def exec_humanize_text(
         "status": data.get("status", "ok"),
         "issues": data.get("issues", []),
         "strict_9b_skip_reason": data.get("strict_9b_skip_reason"),
+        "preflight": data.get("preflight"),
+        "escalated_model_id": data.get("escalated_model_id"),
         "word_count": data.get("word_count"),
         "humanized_text": out_text,
         "mode": "humanize_fast" if worker_mode == "humanize_only" else "humanize_verify",
@@ -1352,6 +1369,10 @@ async def exec_humanize_batch(
     locked_terms: Optional[List[str]] = None,
     reading_level: str = "default",
     acceptance_policy: str = "primary_only",
+    rewrite_scope: str = "all",
+    assignment_safe: bool = False,
+    consensus_gate: bool = False,
+    cross_model_escalation: bool = False,
 ) -> Dict[str, Any]:
     if not isinstance(items, list) or not items:
         raise ValueError("'items' must be a non-empty list of {id, text} objects.")
@@ -1374,6 +1395,10 @@ async def exec_humanize_batch(
             "locked_terms": locked_terms,
             "reading_level": reading_level,
             "acceptance_policy": acceptance_policy,
+            "rewrite_scope": rewrite_scope,
+            "assignment_safe": assignment_safe,
+            "consensus_gate": consensus_gate,
+            "cross_model_escalation": cross_model_escalation,
             "items": items,
             "mode": worker_mode,
             "best_of": best_of,
@@ -1421,6 +1446,8 @@ async def exec_humanize_batch(
             "issues": it.get("issues", []),
             "word_count": it.get("word_count"),
             "strict_9b_skip_reason": it.get("strict_9b_skip_reason"),
+            "preflight": it.get("preflight"),
+            "escalated_model_id": it.get("escalated_model_id"),
             "strict_9b_device_used": it.get("strict_9b_device_used"),
             "before": _summarize_mesmer(
                 it.get("mesmer_before"),
@@ -1484,6 +1511,10 @@ async def exec_surgical_reroll(
     locked_terms: Optional[List[str]] = None,
     reading_level: str = "default",
     acceptance_policy: str = "primary_only",
+    rewrite_scope: str = "all",
+    assignment_safe: bool = False,
+    consensus_gate: bool = False,
+    cross_model_escalation: bool = False,
 ) -> Dict[str, Any]:
     if not text or not text.strip():
         raise ValueError("Input text cannot be empty.")
@@ -1501,6 +1532,10 @@ async def exec_surgical_reroll(
             "locked_terms": locked_terms,
             "reading_level": reading_level,
             "acceptance_policy": acceptance_policy,
+            "rewrite_scope": rewrite_scope,
+            "assignment_safe": assignment_safe,
+            "consensus_gate": consensus_gate,
+            "cross_model_escalation": cross_model_escalation,
             "text": text,
             "target_paragraphs": target_paragraphs,
             "target_human_prob": float(target_human_prob),
@@ -1522,6 +1557,8 @@ async def exec_surgical_reroll(
         "status": data.get("status", "ok"),
         "issues": data.get("issues", []),
         "strict_9b_skip_reason": data.get("strict_9b_skip_reason"),
+        "preflight": data.get("preflight"),
+        "escalated_model_id": data.get("escalated_model_id"),
         "word_count": data.get("word_count"),
         "humanized_text": out_text,
         "targeted_paragraphs": data.get("targeted_paragraphs") or [],
@@ -1568,6 +1605,10 @@ async def exec_humanize_presentation(
     locked_terms: Optional[List[str]] = None,
     reading_level: str = "default",
     acceptance_policy: str = "primary_only",
+    rewrite_scope: str = "all",
+    assignment_safe: bool = False,
+    consensus_gate: bool = False,
+    cross_model_escalation: bool = False,
 ) -> Dict[str, Any]:
     if not isinstance(items, list) or not items:
         raise ValueError("Presentation 'items' must be a non-empty list of {id, kind, text} objects.")
@@ -1590,6 +1631,10 @@ async def exec_humanize_presentation(
             "locked_terms": locked_terms,
             "reading_level": reading_level,
             "acceptance_policy": acceptance_policy,
+            "rewrite_scope": rewrite_scope,
+            "assignment_safe": assignment_safe,
+            "consensus_gate": consensus_gate,
+            "cross_model_escalation": cross_model_escalation,
             "items": items,
             "mode": worker_mode,
             "best_of": best_of,
@@ -1661,6 +1706,8 @@ async def exec_humanize_presentation(
         "issues": data.get("issues", []),
         "word_count": data.get("word_count"),
         "strict_9b_skip_reason": data.get("strict_9b_skip_reason"),
+        "preflight": data.get("preflight"),
+        "escalated_model_id": data.get("escalated_model_id"),
         "strict_9b_device_used": data.get("strict_9b_device_used"),
         "after_strict_9b": _summarize_mesmer(data.get("mesmer_after_strict_9b")),
         "items": out_items,
@@ -1800,6 +1847,10 @@ async def exec_humanize_docx_base64(
     locked_terms: Optional[List[str]] = None,
     reading_level: str = "default",
     acceptance_policy: str = "primary_only",
+    rewrite_scope: str = "all",
+    assignment_safe: bool = False,
+    consensus_gate: bool = False,
+    cross_model_escalation: bool = False,
     strip_page_breaks: bool = False,
 ) -> Dict[str, Any]:
     safe_name = Path(filename or "document.docx").name
@@ -1833,6 +1884,10 @@ async def exec_humanize_docx_base64(
                 "locked_terms": locked_terms,
                 "reading_level": reading_level,
                 "acceptance_policy": acceptance_policy,
+                "rewrite_scope": rewrite_scope,
+                "assignment_safe": assignment_safe,
+                "consensus_gate": consensus_gate,
+                "cross_model_escalation": cross_model_escalation,
                 "strip_page_breaks": strip_page_breaks,
                 "paths": [str(in_path)],
                 "mode": "humanize_verify" if verify else "humanize_only",
@@ -1873,6 +1928,8 @@ async def exec_humanize_docx_base64(
             "status": f.get("status", "ok"),
             "issues": f.get("issues", []),
             "strict_9b_skip_reason": f.get("strict_9b_skip_reason"),
+            "preflight": f.get("preflight"),
+            "escalated_model_id": f.get("escalated_model_id"),
             "strict_9b_device_used": f.get("strict_9b_device_used"),
             "word_count": f.get("word_count"),
             "output_filename": out_path.name,
@@ -2234,6 +2291,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
         locked_terms: Optional[List[str]] = None,
         reading_level: str = "default",
         acceptance_policy: str = "primary_only",
+        rewrite_scope: str = "all",
+        assignment_safe: bool = False,
+        consensus_gate: bool = False,
+        cross_model_escalation: bool = False,
     ) -> Dict[str, Any]:
         return await exec_humanize_text(
             min_words=min_words,
@@ -2246,6 +2307,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
             locked_terms=locked_terms,
             reading_level=reading_level,
             acceptance_policy=acceptance_policy,
+            rewrite_scope=rewrite_scope,
+            assignment_safe=assignment_safe,
+            consensus_gate=consensus_gate,
+            cross_model_escalation=cross_model_escalation,
             text=text,
             mode=mode,
             candidates=candidates,
@@ -2292,6 +2357,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
         locked_terms: Optional[List[str]] = None,
         reading_level: str = "default",
         acceptance_policy: str = "primary_only",
+        rewrite_scope: str = "all",
+        assignment_safe: bool = False,
+        consensus_gate: bool = False,
+        cross_model_escalation: bool = False,
     ) -> Dict[str, Any]:
         return await exec_humanize_batch(
             min_words=min_words,
@@ -2304,6 +2373,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
             locked_terms=locked_terms,
             reading_level=reading_level,
             acceptance_policy=acceptance_policy,
+            rewrite_scope=rewrite_scope,
+            assignment_safe=assignment_safe,
+            consensus_gate=consensus_gate,
+            cross_model_escalation=cross_model_escalation,
             items=items,
             mode=mode,
             candidates=candidates,
@@ -2349,6 +2422,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
         locked_terms: Optional[List[str]] = None,
         reading_level: str = "default",
         acceptance_policy: str = "primary_only",
+        rewrite_scope: str = "all",
+        assignment_safe: bool = False,
+        consensus_gate: bool = False,
+        cross_model_escalation: bool = False,
     ) -> Dict[str, Any]:
         return await exec_surgical_reroll(
             min_words=min_words,
@@ -2361,6 +2438,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
             locked_terms=locked_terms,
             reading_level=reading_level,
             acceptance_policy=acceptance_policy,
+            rewrite_scope=rewrite_scope,
+            assignment_safe=assignment_safe,
+            consensus_gate=consensus_gate,
+            cross_model_escalation=cross_model_escalation,
             text=text,
             target_paragraphs=target_paragraphs,
             target_human_prob=target_human_prob,
@@ -2406,6 +2487,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
         locked_terms: Optional[List[str]] = None,
         reading_level: str = "default",
         acceptance_policy: str = "primary_only",
+        rewrite_scope: str = "all",
+        assignment_safe: bool = False,
+        consensus_gate: bool = False,
+        cross_model_escalation: bool = False,
     ) -> Dict[str, Any]:
         return await exec_humanize_presentation(
             min_words=min_words,
@@ -2418,6 +2503,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
             locked_terms=locked_terms,
             reading_level=reading_level,
             acceptance_policy=acceptance_policy,
+            rewrite_scope=rewrite_scope,
+            assignment_safe=assignment_safe,
+            consensus_gate=consensus_gate,
+            cross_model_escalation=cross_model_escalation,
             items=items,
             mode=mode,
             candidates=candidates,
@@ -2500,6 +2589,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
         locked_terms: Optional[List[str]] = None,
         reading_level: str = "default",
         acceptance_policy: str = "primary_only",
+        rewrite_scope: str = "all",
+        assignment_safe: bool = False,
+        consensus_gate: bool = False,
+        cross_model_escalation: bool = False,
         strip_page_breaks: bool = False,
     ) -> Dict[str, Any]:
         return await exec_humanize_docx_base64(
@@ -2513,6 +2606,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
             locked_terms=locked_terms,
             reading_level=reading_level,
             acceptance_policy=acceptance_policy,
+            rewrite_scope=rewrite_scope,
+            assignment_safe=assignment_safe,
+            consensus_gate=consensus_gate,
+            cross_model_escalation=cross_model_escalation,
             strip_page_breaks=strip_page_breaks,
             filename=filename,
             docx_base64=docx_base64,
@@ -2632,6 +2729,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
                 locked_terms=body.get("locked_terms", None),
                 reading_level=body.get("reading_level", "default"),
                 acceptance_policy=body.get("acceptance_policy", "primary_only"),
+                rewrite_scope=body.get("rewrite_scope", "all"),
+                assignment_safe=body.get("assignment_safe", False),
+                consensus_gate=body.get("consensus_gate", False),
+                cross_model_escalation=body.get("cross_model_escalation", False),
                 text=body.get("text", ""),
                 mode=body.get("mode", "humanize_verify"),
                 candidates=int(body.get("candidates", default_cands)),
@@ -2666,6 +2767,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
                 locked_terms=body.get("locked_terms", None),
                 reading_level=body.get("reading_level", "default"),
                 acceptance_policy=body.get("acceptance_policy", "primary_only"),
+                rewrite_scope=body.get("rewrite_scope", "all"),
+                assignment_safe=body.get("assignment_safe", False),
+                consensus_gate=body.get("consensus_gate", False),
+                cross_model_escalation=body.get("cross_model_escalation", False),
                 items=body.get("items") or [],
                 mode=body.get("mode", "humanize_verify"),
                 candidates=int(body.get("candidates", default_cands)),
@@ -2700,6 +2805,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
                 locked_terms=body.get("locked_terms", None),
                 reading_level=body.get("reading_level", "default"),
                 acceptance_policy=body.get("acceptance_policy", "primary_only"),
+                rewrite_scope=body.get("rewrite_scope", "all"),
+                assignment_safe=body.get("assignment_safe", False),
+                consensus_gate=body.get("consensus_gate", False),
+                cross_model_escalation=body.get("cross_model_escalation", False),
                 text=body.get("text", ""),
                 target_paragraphs=body.get("target_paragraphs"),
                 target_human_prob=float(body.get("target_human_prob", 0.82)),
@@ -2732,6 +2841,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
                 locked_terms=body.get("locked_terms", None),
                 reading_level=body.get("reading_level", "default"),
                 acceptance_policy=body.get("acceptance_policy", "primary_only"),
+                rewrite_scope=body.get("rewrite_scope", "all"),
+                assignment_safe=body.get("assignment_safe", False),
+                consensus_gate=body.get("consensus_gate", False),
+                cross_model_escalation=body.get("cross_model_escalation", False),
                 items=body.get("items") or [],
                 mode=body.get("mode", "humanize_verify"),
                 candidates=int(body.get("candidates", default_cands)),
@@ -2791,6 +2904,10 @@ def build_app(cfg: Dict[str, Any]) -> Any:
                 locked_terms=body.get("locked_terms", None),
                 reading_level=body.get("reading_level", "default"),
                 acceptance_policy=body.get("acceptance_policy", "primary_only"),
+                rewrite_scope=body.get("rewrite_scope", "all"),
+                assignment_safe=body.get("assignment_safe", False),
+                consensus_gate=body.get("consensus_gate", False),
+                cross_model_escalation=body.get("cross_model_escalation", False),
                 strip_page_breaks=body.get("strip_page_breaks", False),
                 filename=body.get("filename", "document.docx"),
                 docx_base64=body.get("docx_base64", ""),

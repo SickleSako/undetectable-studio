@@ -1,10 +1,10 @@
-import {state,watch,emit,options,detectionOptions} from "./store.js";
+import {state,watch,emit,prefer,options,detectionOptions} from "./store.js";
 import {$,all,el,button,formatLabel,uuid,pretty,toast,human,pct,lines,navigate} from "./dom.js";
 import {api,failure,log} from "./ipc.js";
 import {run} from "./jobs.js";
 import {saveVersion} from "./library.js";
 import {budgetFields} from "./budget.js";
-import {issues,names} from "./analysis.js";
+import {issues,names,preflightCard} from "./analysis.js";
 
 const files = new Map(), rows = new Map();
 let filter = "All", generation = 0, selected = "", budget, running = false, polling = false;
@@ -115,6 +115,7 @@ function details(file) {
     }
     if (info.mesmer_after) root.append(el("p","Full document · " + pct(human(info.mesmer_before)) + " → " + pct(human(info.mesmer_after)) + " human"));
     if (info.mesmer_after_strict_9b) root.append(el("p","Strict 9B · " + pct(human(info.mesmer_after_strict_9b)) + " human"));
+    if (info.preflight && ["completed","review_required"].includes(file.status)) root.append(preflightCard(info.preflight,true));
     for (const issue of issues(info)) root.append(el("p",issue,"warn"));
     if (info.output) root.append(button("Open output",()=>api.open_path({path:info.output})),button("Show in folder",()=>api.reveal_in_explorer({path:info.output})));
     else if ("output" in info) root.append(el("p","No output published.","warn"));
@@ -246,6 +247,12 @@ async function agentDetails(jobId,cursor = 0) {
     }
     root.append(button("Refresh details",()=>agentDetails(jobId)));
     if (!job.result) return;
+    if (job.result.preflight) root.append(preflightCard(job.result.preflight,true));
+    for (const [index,item] of (job.result.items ?? []).entries()) {
+      if (!item.preflight) continue;
+      root.append(el("h3",item.id || "Item " + (index + 1)),preflightCard(item.preflight,true));
+      for (const issue of issues(item)) root.append(el("p",issue,"warn"));
+    }
     for (const issue of issues(job.result)) root.append(el("p",issue,"warn"));
     const page = await api.bridge_job({operation:"diagnostics",jobId,cursor,limit:20});
     if (!current()) return;
@@ -273,6 +280,14 @@ export async function refreshAgents() {
 export async function initQueue() {
   budget = budgetFields($("batch-budget"));
   $("batch-strict").checked = state.prefs.strict;
+  function displayProtections() {
+    $("batch-assignment").checked = state.prefs.assignmentSafe;
+    $("batch-flagged").checked = state.prefs.flaggedOnly;
+  }
+  watch("prefs",displayProtections);
+  displayProtections();
+  $("batch-assignment").addEventListener("change",e=>prefer("assignmentSafe",e.target.checked));
+  $("batch-flagged").addEventListener("change",e=>prefer("flaggedOnly",e.target.checked));
   $("add-files").addEventListener("click",async ()=>{
     const token = generation;
     await inspect(await api.pick_documents(),token);

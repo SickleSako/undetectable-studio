@@ -119,6 +119,7 @@ pub(super) fn start_server(
     let old_path = std::env::var("PATH").unwrap_or_default();
     let new_path = format!("{};{}", bin_dir.display(), old_path);
 
+    let slots = if ctx <= 8192 { 2 } else { 1 };
     let mut child = hidden_cmd(&paths.llama_server_exe)
         .creation_flags(CREATE_NO_WINDOW | 4)
         .current_dir(&bin_dir)
@@ -131,9 +132,9 @@ pub(super) fn start_server(
             "--port",
             &WARM_SERVER_PORT.to_string(),
             "-c",
-            &ctx.to_string(),
+            &(ctx * slots).to_string(),
             "-np",
-            "1",
+            &slots.to_string(),
             "-ngl",
             "99",
             "-fa",

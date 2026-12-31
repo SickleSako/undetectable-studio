@@ -19,7 +19,35 @@ CITE = re.compile(
 URL = re.compile(r"(?:https?://|www\.)[^\s<>\"“”]+(?<![.,;:!?)])", re.I)
 
 
+STATISTIC = re.compile(
+    r"\b(?:p|r|t|F|SD|N|SE|M|χ²)(?:\s*\(\s*\d+(?:\s*,\s*\d+)*\s*\))?"
+    r"\s*(?:[<>]=?|[=≤≥≈])\s*[+−-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?", re.I
+)
+REFERENCE = re.compile(
+    r"\b(?:Table|Figure|Fig\.|Equation|Appendix|Section)\s+(?:\d+(?:\.\d+)*[a-z]?|[A-Z])\b", re.I
+)
+MATH = re.compile(r"(?<!\\)\$(?!\s)(?:\\.|[^$\n\\])+(?<!\s)\$")
+CODE = re.compile(r"\x60[^\x60\n]+\x60")
+_PROMPT = re.compile(r"^(?:question|q|part|prompt)\s*(?:\d+|[a-z])(?:[.):\-]|\s*$)", re.I)
+_MONTH = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
+_HEADER = re.compile(
+    r"^(?:(?-i:[A-Z]{2,8})[- ]?\d{2,4}[A-Z]?\b.*|(?:Professor|Prof\.?|Dr\.?|Instructor)\s*:?\s+.+"
+    r"|Word\s+Count\s*:\s*[\d,]+(?:\s+words)?|(?:Date\s*:\s*)?(?:\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}"
+    rf"|(?:{_MONTH}\s+\d{{1,2}}|\d{{1,2}}\s+{_MONTH}),?\s+\d{{4}}))$", re.I
+)
+
+
+def is_assignment_protected_block(text: str, index: int = 0) -> bool:
+    line = text.strip().lstrip("#* \t").rstrip("* ")
+    return bool(_PROMPT.match(line) or (index < 5 and _HEADER.fullmatch(line)))
+
+
 def patterns(options):
+    if options.get("assignment_safe"):
+        yield "statistics", STATISTIC
+        yield "references", REFERENCE
+        yield "math", MATH
+        yield "code", CODE
     yield "numbers", NUMBER
     yield "urls", URL
     if options.get("preserve_quotes", True):

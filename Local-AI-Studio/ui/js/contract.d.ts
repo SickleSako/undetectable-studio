@@ -75,6 +75,9 @@ export type Format = "preserve"|"strip_ai"|"mla"|"apa"|"clean"
 export type Budget = {min_words?:number,max_words?:number,target_words?:number,
   word_count_mode?:"flexible"|"range"|"exact",count_scope?:"all"|"body_only"}
 export type Options = Budget & DetectionOptions & {model_id?:ModelId,mode?:"humanize_verify"|"humanize_only",
+  rewrite_scope?:"all"|"flagged_only",assignment_safe?:boolean,consensus_gate?:boolean,
+  cross_model_escalation?:boolean,min_meaning_score?:number,max_parallel?:number,
+  fast_filter_detector?:"auto"|"desklib"|"off",
   best_of?:number,seed?:number,score_before?:boolean,auto_reroll?:boolean,max_rerolls?:number,
   target_human_prob?:number,ctx_size?:number,locked_terms?:string[],strict_preservation?:boolean,
   preserve_quotes?:boolean,preserve_citations?:boolean,clean_punctuation?:boolean,
@@ -113,13 +116,24 @@ export type Score = {status:"ok"|"insufficient_text"|"unavailable",verdict:Verdi
 export type Scores = Partial<Record<DetectorId,Score>>
 export type Stats = {words:number,sentences:number,avg_sentence_length:number,sentence_length_variance:number,
   burstiness:number,type_token_ratio:number,blocks:{paragraphs:number,headings:number,list_items:number}}
-export type Candidate = {text:string,human_prob:P,ai_prob:P,verdict:Verdict|null,word_delta:number,
+export type JudgeVerdict = "approve"|"warn"|"reject"
+export type Judge = {meaning_score:number,ai_tell_count:number,ai_tells:string[],missing_entities:string[],
+  entity_retention:number,polarity_ok:boolean,polarity_flips:string[],verdict:JudgeVerdict,reasons:string[]}
+export type Preflight = {words_before:number,words_after:number,word_delta:number,budget_ok:boolean,
+  preservation_ok:boolean,citations_ok:boolean,numbers_ok:boolean,quotes_ok:boolean,urls_ok:boolean,
+  entities_ok:boolean,meaning_score:number,ai_tell_count:number,sections_total:number,
+  sections_rewritten:number,sections_preserved_human:number,escalated_model_id:ModelId|null,
+  detector_consensus:{enabled:boolean,passed:boolean,scores:Partial<Record<DetectorId,P>>},
+  judge_verdict:JudgeVerdict}
+export type Candidate = {meaning_score:number,ai_tell_count:number,judge_verdict:JudgeVerdict,judge_reasons:string[],
+  text:string,human_prob:P,ai_prob:P,verdict:Verdict|null,word_delta:number,
   preservation_ok:boolean,issues:string[]}
 export type Review = {status:"ok"|"review_required",issues:string[]}
-export type Piece = Review & {id:number,line:number,kind:string,words_in:number,words_out:number,copy_rate:number,
+export type Piece = {status:"ok"|"review_required"|"preserved_human",issues:string[],judge:Judge,
+  preserved_human:boolean,id:number,line:number,kind:string,words_in:number,words_out:number,copy_rate:number,
   mesmer_human:P,fluency_penalty:number,tps:number,rerolled:boolean,preservation_ok:boolean}
   & Record<`${"added"|"missing"}_${"numbers"|"urls"|"quotes"|"citations"|"locked_terms"}`,string[]>
-export type Rewrite = Review & {word_count:number,original_text:string,text:string,pieces:Piece[],model_id:ModelId|null,
+export type Rewrite = Review & {preflight:Preflight,escalated_model_id:ModelId|null,word_count:number,original_text:string,text:string,pieces:Piece[],model_id:ModelId|null,
   kept?:Record<string,number>,mesmer_before:Score|null,mesmer_after:Score|null,mesmer_after_strict_9b:Score|null,
   strict_9b_device_used:Device|null,strict_9b_skip_reason:string|null,detectors:Scores,statistics:Stats,
   detector_device_used:Device|null,detector_model_used:DetectorId|null,rerolled_chunks:number,
@@ -127,7 +141,7 @@ export type Rewrite = Review & {word_count:number,original_text:string,text:stri
   candidates_preview?:{id:number,candidates:Candidate[]}[]}
 export type Detection = {text:string,mesmer:Score,status:Score["status"],detectors:Scores,statistics:Stats,
   detector_model_used:DetectorId,device_used:Device|null,seconds:number}
-export type SentenceResult = Review & {span:Span,original_text:string,candidates:Candidate[],detector_model_used:DetectorId}
+export type SentenceResult = Review & {preflight:Preflight,escalated_model_id:ModelId|null,span:Span,original_text:string,candidates:Candidate[],detector_model_used:DetectorId}
 export type Surgical = Rewrite & {targeted_paragraphs:number[],modified_paragraphs:number[],already_passing:boolean}
 export type Presentation = Rewrite & {items:{id:string,kind:Slide["kind"],original_text:string,humanized_text:string,
   changed:boolean,skipped_reason:string|null,words_in:number,words_out:number,max_words:number|null,
@@ -171,13 +185,14 @@ export type BridgeStatus = {online:true,service:"local-ai-studio-bridge",version
   models:{humanizer_12b_q6k:boolean,mesmer_4b:boolean,mesmer_9b:boolean},
   owned_processes:{llama_pid:P,llama_created:P,mesmer_pid:P,mesmer_created:P}}
 export type Submission = Budget & Pick<Options,"model_id"|"detectors"|"locked_terms"|"max_rerolls"|"best_of"|
+  "rewrite_scope"|"assignment_safe"|"consensus_gate"|"cross_model_escalation"|
   "strict_preservation"|"verify_strict"|"acceptance_policy"|"reading_level"|"target_human_prob"> &
   {operation:"rewrite"|"analyze"|"revise_sections"|"rewrite_docx"|"rewrite_batch",
    text?:string,items?:Item[],docx_base64?:string,target_paragraphs?:number[],strip_images?:boolean,
    strip_page_breaks?:boolean,format_preset?:Format,idempotency_key?:string,response_level?:"summary"|"diagnostic"|"full"}
 export type JobState = "queued"|"running"|"cancelling"|"completed"|"review_required"|"cancelled"|"error"
 export type Admission = {job_id:string,status:JobState,estimated_wait_s:number}
-export type Summary = {id?:string,status?:string,issues?:string[],seconds?:number,word_count?:number,
+export type Summary = {preflight?:Preflight,escalated_model_id?:ModelId|null,id?:string,status?:string,issues?:string[],seconds?:number,word_count?:number,
   strict_9b_skip_reason?:string|null,strict_9b_device_used?:string|null,detector_model_used?:DetectorId,humanized_text?:string,text?:string,
   output_filename?:string,artifact_id?:string,items?:Summary[],verdict:Verdict|null,probs:Score["probs"]|null,
   statistics?:Stats|null,detectors?:Partial<Record<DetectorId,Pick<Score,"device"|"status"|"verdict"|"probs"|"reason">>>}

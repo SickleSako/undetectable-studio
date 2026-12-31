@@ -128,6 +128,8 @@ def compact(raw, level):
             "issues",
             "seconds",
             "word_count",
+            "preflight",
+            "escalated_model_id",
             "strict_9b_skip_reason",
             "strict_9b_device_used",
             "detector_model_used",
@@ -244,6 +246,10 @@ def install(mcp, bridge):
         strip_images: bool = False,
         strip_page_breaks: bool = False,
         format_preset: str = "preserve",
+        rewrite_scope: Literal["all", "flagged_only"] = "all",
+        assignment_safe: bool = False,
+        consensus_gate: bool = False,
+        cross_model_escalation: bool = False,
     ):
         """Queue once. Reuse the key for identical retries. Poll get_job."""
         req = {k: v for k, v in locals().items() if k in submit_job.__annotations__ and v is not None}
@@ -255,6 +261,8 @@ def install(mcp, bridge):
             docx_base64 if operation == "rewrite_docx" else items if operation == "rewrite_batch" else text
         ):
             raise ValueError("Missing operation input")
+        if rewrite_scope not in ("all", "flagged_only"):
+            raise ValueError("Invalid rewrite_scope")
         Budget.parse(req)
         req["max_rerolls"] = max(0, min(4, max_rerolls))
         digest = hashlib.sha256(

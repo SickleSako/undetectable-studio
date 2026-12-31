@@ -106,7 +106,7 @@ class PersistentMesmerHost:
         key, mdir = _resolve_model(model_key)
         pref = (device_pref or "auto").strip().lower()
         threshold = (
-            {"4b": 4.4, "9b": 9.0, "desklib": 2} if pref == "cuda" else {"4b": 4.8, "9b": 9.6, "desklib": 2}
+            {"4b": 4.4, "9b": 9.0, "desklib": 2.75} if pref == "cuda" else {"4b": 4.8, "9b": 9.6, "desklib": 2.75}
         )
         if self.det is not None and self.model_key == key:
             if pref == self.device or (

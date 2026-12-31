@@ -208,13 +208,18 @@ export function initEditor() {
     $("protections").hidden = !$("protections").hidden;
     $("protect").setAttribute("aria-expanded",String(!$("protections").hidden));
   });
-  for (const key of ["quotes","citations","works"]) {
-    $(key).setAttribute("aria-pressed",String(state.prefs[key]));
-    click(key,()=>{
+  const protections = {quotes:"quotes",citations:"citations",works:"works",
+    "assignment-safe":"assignmentSafe","flagged-only":"flaggedOnly"};
+  function displayProtections() {
+    for (const [id,key] of Object.entries(protections)) $(id).setAttribute("aria-pressed",String(state.prefs[key]));
+  }
+  watch("prefs",displayProtections);
+  displayProtections();
+  for (const [id,key] of Object.entries(protections)) {
+    click(id,()=>{
       prefer(key,!state.prefs[key]);
-      $(key).setAttribute("aria-pressed",String(state.prefs[key]));
       if (key === "works" && state.doc.score) change({score:null,stale:true,review:null});
-      else change({review:null});
+      else if (["quotes","citations","works"].includes(key)) change({review:null});
     });
   }
   click("lock-phrase",()=>{

@@ -60,6 +60,8 @@
           <button class="chip" disabled data-icon="lock" title="Always protected by the worker">Numbers &amp; units</button>
           <button class="chip" disabled data-icon="lock" title="Always protected by the worker">URLs</button>
           <button class="chip" id="works" aria-pressed="true" title="Exclude Works Cited, References or Bibliography and following lines">Works Cited</button>
+          <button class="chip" id="assignment-safe" aria-pressed="false" title="Protect course headers, prompts, statistics, math, tables and named entities. Apply stricter meaning checks in the judge.">Assignment safe</button>
+          <button class="chip" id="flagged-only" aria-pressed="false" title="Surgical mode keeps paragraphs that already pass as human unchanged when the word budget and document score allow.">Flagged only</button>
           <button class="chip" id="terms" data-icon="plus" aria-haspopup="dialog">Locked terms</button>
           <span id="term-tags" class="row wrap"></span>
         </div>
@@ -135,6 +137,8 @@
         <label><input type="checkbox" id="remove-images">Remove images</label>
         <label><input type="checkbox" id="remove-breaks">Remove page breaks</label>
         <label><input type="checkbox" id="batch-strict">Require strict 9B</label>
+        <label><input type="checkbox" id="batch-assignment">Assignment safe</label>
+        <label><input type="checkbox" id="batch-flagged">Flagged sections only</label>
         <label>Max rerolls<input type="number" id="rerolls" value="2" min="0" max="4" required></label>
         <label>Locked terms, one per line<textarea id="batch-terms" rows="2"></textarea></label>
         <label>Count scope<select id="count-scope"><option value="all">Entire document</option><option value="body_only">Body only</option></select></label>
@@ -173,6 +177,8 @@
     <div class="card fields">
       <label>Primary detector<select id="primary"></select></label>
       <label><input type="checkbox" id="strict">Require strict 9B acceptance</label>
+      <label title="All available detectors must meet the target. Desklib is included when installed."><input type="checkbox" id="consensus">Require detector consensus (Mesmer + Desklib)</label>
+      <label title="Requires both models and at least two rerolls. A retained server stays on its current model."><input type="checkbox" id="escalate">Auto-escalate stubborn sections across 12B models</label>
       <label>Reading level<select id="reading"></select></label>
       <label>Context requested<input id="ctx" type="number" min="512" max="131072" required></label>
       <label>Candidates<input id="best" type="number" min="1" max="6" required></label>

@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.modules.setdefault("studio_worker", sys.modules[__name__])
 import model_registry as models
 from model_registry import HUMANIZER_DIR, DETECTOR_DIR
-from validation import Budget, differences
+from validation import Budget, differences, is_assignment_protected_block
 from document_analysis import statistics_for, insufficient
 
 
@@ -436,11 +436,57 @@ def action_detect_files(req: Dict[str, Any], gpu_ctx: Any = None) -> Dict[str, A
     }
 
 
+class SectionPlanner(T.Planner):
+    """Keep independently scored paragraphs separate, even within a short prose run."""
+
+    def __init__(self, assignment_safe):
+        super().__init__()
+        self.assignment_safe = assignment_safe
+
+    def _prose_run(self, plan, run):
+        for block in run:
+            start = block.start
+            for i in range(start, block.end):
+                if not self.assignment_safe or not is_assignment_protected_block(
+                    plan.lines[i], self.block_index[i]
+                ):
+                    continue
+                if start < i:
+                    super()._prose_run(plan, [T.Block("prose", start, i, indent=block.indent)])
+                plan.kept["assignment"] += 1
+                start = i + 1
+            if start < block.end:
+                super()._prose_run(plan, [T.Block("prose", start, block.end, indent=block.indent)])
+
+    def plan_text(self, text):
+        lines = text.replace("\r\n", "\n").split("\n")
+        self.block_index = {i: n for n, b in enumerate(T.scan(lines)) for i in range(b.start, b.end)}
+        plan = super().plan_text(text)
+        # The vendor renderer strips whitespace and rejoins sentences. Bypass it for untouched blocks.
+        originals = {u.id: u.text for u in plan.units}
+        by_line = {}
+        for unit in plan.units:
+            by_line.setdefault(unit.line - 1, []).append(unit.id)
+
+        def exact(start, end, render):
+            ids = by_line[start]
+            def apply(values):
+                if all(values[k] == originals[k] for k in ids):
+                    return "\n".join(lines[start:end])
+                return render(values)
+            return apply
+
+        plan.repl = [(a, b, exact(a, b, render)) for a, b, render in plan.repl]
+        return plan
+
+
 def action_humanize_text(req, gpu_ctx=None):
     text = (req.get("text") or "").lstrip("\ufeff")
     if not text.strip():
         raise ValueError("Input text is empty")
-    plan = T.Planner().plan_text(text)
+    separate = req.get("assignment_safe") or req.get("rewrite_scope") == "flagged_only"
+    planner = SectionPlanner(req.get("assignment_safe")) if separate else T.Planner()
+    plan = planner.plan_text(text)
 
     def body(values):
         rendered = plan.render(values)
@@ -503,7 +549,9 @@ def action_sentence_reroll(req, gpu_ctx=None):
     return dict(
         span=dict(start=a, end=b),
         original_text=unit.text,
-        candidates=result["candidates_preview"][0]["candidates"],
+        candidates=result["candidates_preview"][0]["candidates"] if result["candidates_preview"] else [],
+        preflight=result["preflight"],
+        escalated_model_id=result["escalated_model_id"],
         status=result["status"],
         issues=result["issues"],
         detector_model_used=result["detector_model_used"],
@@ -565,6 +613,8 @@ def action_surgical_reroll(req, gpu_ctx=None):
         targets = [p["para_index"] for p in sorted(eligible, key=weakest)[:3]]
     if any(type(i) != int or not 0 <= i < len(paras) for i in targets):
         raise ValueError("Invalid paragraph index")
+    if req.get("assignment_safe"):
+        targets = [i for i in targets if not is_assignment_protected_block(paras[i]["text"], i)]
     units = [
         T.Unit(p["para_index"], p["text"], "paragraph", p["para_index"] + 1)
         for p in paras
@@ -872,15 +922,20 @@ def rewrite_file(path, req, ctx):
         preset = DP.resolve_format_preset(req.get("format_preset"), req.get("clean_format", True))
         before = DP.prose_only(doc)
         xml_before = _docx_xml_stats(doc, source)
-        units, targets, kept, _ = DP.plan_docx(doc, T.Planner())
+        safe = req.get("assignment_safe", False)
+        units, targets, kept, _ = DP.plan_docx(doc, T.Planner(), assignment_safe=safe)
+        original_units = {u.id: u.text for u in units}
 
         def stage(values):
             staged = Document(BytesIO(original_bytes))
-            _, dest, _, _ = DP.plan_docx(staged, T.Planner())
-            if values:
-                DP.apply_docx_rewrites(dest, values, format_preset=preset)
+            _, dest, _, _ = DP.plan_docx(staged, T.Planner(), assignment_safe=safe)
+            changed = {i: entry for i, entry in dest.items()
+                       if any(values.get(k, original_units[k]) != original_units[k] for k in entry[1])}
+            if changed:
+                DP.apply_docx_rewrites(changed, values, format_preset=preset)
             DP.clean_docx_formatting(
-                staged, req.get("strip_images", False), preset, req.get("strip_page_breaks", False)
+                staged, req.get("strip_images", False), preset, req.get("strip_page_breaks", False),
+                preserve_text=safe or req.get("rewrite_scope") == "flagged_only",
             )
             return staged
 

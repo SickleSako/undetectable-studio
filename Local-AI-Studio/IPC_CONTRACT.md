@@ -101,6 +101,9 @@ type Format = "preserve"|"strip_ai"|"mla"|"apa"|"clean"
 type Budget = {min_words?:number,max_words?:number,target_words?:number,
   word_count_mode?:"flexible"|"range"|"exact",count_scope?:"all"|"body_only"}
 type Options = Budget & DetectionOptions & {model_id?:ModelId,mode?:"humanize_verify"|"humanize_only",
+  rewrite_scope?:"all"|"flagged_only",assignment_safe?:boolean,consensus_gate?:boolean,
+  cross_model_escalation?:boolean,min_meaning_score?:number,max_parallel?:number,
+  fast_filter_detector?:"auto"|"desklib"|"off",
   best_of?:number,seed?:number,score_before?:boolean,auto_reroll?:boolean,max_rerolls?:number,
   target_human_prob?:number,ctx_size?:number,locked_terms?:string[],strict_preservation?:boolean,
   preserve_quotes?:boolean,preserve_citations?:boolean,clean_punctuation?:boolean,
@@ -133,6 +136,17 @@ Defaults are humanize_verify, best_of 2 (1–6), seed 42, ctx_size 4096, score_b
 
 The primary detector is detector_model, then detector, then the first detectors entry, then 4b. Additional scores stay independent. Sentence indexes and paragraph indexes start at zero. Spans are half-open Unicode code-point positions in the exact analyzed string. Prefer sending a span from the returned sentence. In JS convert a Python position with Array.from(text).slice(0, position).join("").length before UTF-16 slicing. Sentence reroll returns only alternatives and the source span. Replace that exact range after checking the document revision. Default num_candidates is 4, clamped to 1–5. Standard previews contain up to 20 units with at most six candidates per unit.
 
+### Rewrite controls
+
+The four controls below work in worker requests, legacy bridge rewrites and queued submissions. OpenBot accepts them directly or through options. An explicit value overrides the corresponding options entry.
+
+- `rewrite_scope` defaults to `all`. With verification, `flagged_only` scores the original document and sections together. Passing sections within budget stay unchanged. If only the document falls short, up to two weakest sections become eligible.
+- `assignment_safe` defaults to false. It freezes course headers, dates, word counts and labeled prompts in text and DOCX jobs, protects statistical expressions, inline math, code and references, and rejects missing entities or changed negation. The default minimum lexical meaning score rises from 0.36 to 0.45. A worker can set `min_meaning_score` in [0,1]. Ordinary mode allows very short labels and slide fragments with little lexical evidence unless a threshold is explicit.
+- `consensus_gate` defaults to false. Enabling it turns on verification and adds installed Desklib. Every available detector must meet the target. A low or insufficient score produces `consensus_below_target` and review status. Unavailable optional models are omitted from consensus scores.
+- `cross_model_escalation` defaults to false. When at least two rerolls are allowed, sections still below target after round 1 can use the other installed 12B model from round 2. External and explicitly retained servers stay on their current model.
+
+Context sizes through 8192 use two q8_0 slots, each with the requested context. Larger contexts use one slot. The worker caps concurrent draws at the slot count and `max_parallel` (default 2). Candidate order and seeds follow the original index. With rerolls, `fast_filter_detector` defaults to auto and uses installed Desklib for intermediate selection. Use off for primary-only selection. Final verification always uses the requested primary detector.
+
 ## Scores and worker results
 
 ```ts
@@ -147,13 +161,24 @@ type Score = {status:"ok"|"insufficient_text"|"unavailable",verdict:Verdict|null
 type Scores = Partial<Record<DetectorId,Score>>
 type Stats = {words:number,sentences:number,avg_sentence_length:number,sentence_length_variance:number,
   burstiness:number,type_token_ratio:number,blocks:{paragraphs:number,headings:number,list_items:number}}
-type Candidate = {text:string,human_prob:P,ai_prob:P,verdict:Verdict|null,word_delta:number,
+type JudgeVerdict = "approve"|"warn"|"reject"
+type Judge = {meaning_score:number,ai_tell_count:number,ai_tells:string[],missing_entities:string[],
+  entity_retention:number,polarity_ok:boolean,polarity_flips:string[],verdict:JudgeVerdict,reasons:string[]}
+type Preflight = {words_before:number,words_after:number,word_delta:number,budget_ok:boolean,
+  preservation_ok:boolean,citations_ok:boolean,numbers_ok:boolean,quotes_ok:boolean,urls_ok:boolean,
+  entities_ok:boolean,meaning_score:number,ai_tell_count:number,sections_total:number,
+  sections_rewritten:number,sections_preserved_human:number,escalated_model_id:ModelId|null,
+  detector_consensus:{enabled:boolean,passed:boolean,scores:Partial<Record<DetectorId,P>>},
+  judge_verdict:JudgeVerdict}
+type Candidate = {meaning_score:number,ai_tell_count:number,judge_verdict:JudgeVerdict,judge_reasons:string[],
+  text:string,human_prob:P,ai_prob:P,verdict:Verdict|null,word_delta:number,
   preservation_ok:boolean,issues:string[]}
 type Review = {status:"ok"|"review_required",issues:string[]}
-type Piece = Review & {id:number,line:number,kind:string,words_in:number,words_out:number,copy_rate:number,
+type Piece = {status:"ok"|"review_required"|"preserved_human",issues:string[],judge:Judge,
+  preserved_human:boolean,id:number,line:number,kind:string,words_in:number,words_out:number,copy_rate:number,
   mesmer_human:P,fluency_penalty:number,tps:number,rerolled:boolean,preservation_ok:boolean}
   & Record<`${"added"|"missing"}_${"numbers"|"urls"|"quotes"|"citations"|"locked_terms"}`,string[]>
-type Rewrite = Review & {word_count:number,original_text:string,text:string,pieces:Piece[],model_id:ModelId|null,
+type Rewrite = Review & {preflight:Preflight,escalated_model_id:ModelId|null,word_count:number,original_text:string,text:string,pieces:Piece[],model_id:ModelId|null,
   kept?:Record<string,number>,mesmer_before:Score|null,mesmer_after:Score|null,mesmer_after_strict_9b:Score|null,
   strict_9b_device_used:Device|null,strict_9b_skip_reason:string|null,detectors:Scores,statistics:Stats,
   detector_device_used:Device|null,detector_model_used:DetectorId|null,rerolled_chunks:number,
@@ -161,7 +186,7 @@ type Rewrite = Review & {word_count:number,original_text:string,text:string,piec
   candidates_preview?:{id:number,candidates:Candidate[]}[]}
 type Detection = {text:string,mesmer:Score,status:Score["status"],detectors:Scores,statistics:Stats,
   detector_model_used:DetectorId,device_used:Device|null,seconds:number}
-type SentenceResult = Review & {span:Span,original_text:string,candidates:Candidate[],detector_model_used:DetectorId}
+type SentenceResult = Review & {preflight:Preflight,escalated_model_id:ModelId|null,span:Span,original_text:string,candidates:Candidate[],detector_model_used:DetectorId}
 type Surgical = Rewrite & {targeted_paragraphs:number[],modified_paragraphs:number[],already_passing:boolean}
 type Presentation = Rewrite & {items:{id:string,kind:Slide["kind"],original_text:string,humanized_text:string,
   changed:boolean,skipped_reason:string|null,words_in:number,words_out:number,max_words:number|null,
@@ -201,6 +226,8 @@ type WorkerResult = Registry|{files:(Inspection|FileError)[]}|Extraction|FileOut
 | humanize_files, batch | FileBatch |
 | sentence_reroll, surgical_reroll, humanize_presentation | SentenceResult, Surgical, Presentation respectively |
 
+Each preflight describes the returned text after any rollback, including the requested counting scope. Section counts exclude structural blocks. Pieces report retained text and issues, while candidate previews expose rejected attempts. Compact and queued summary results retain the scorecard per document or batch item.
+
 Mesmer sentence p order is human, ai, ai_edited. Subunit offsets identify the owning source sentence and token range within it. Desklib supplies binary probabilities and windows. Its ai_edited is null. Missing scores render as unavailable. Statistical burstiness is population standard deviation divided by mean sentence length. Inspect per-file errors even after an outer result event.
 
 ## Agent queue
@@ -224,13 +251,14 @@ type BridgeStatus = {online:true,service:"local-ai-studio-bridge",version:string
   models:{humanizer_12b_q6k:boolean,mesmer_4b:boolean,mesmer_9b:boolean},
   owned_processes:{llama_pid:P,llama_created:P,mesmer_pid:P,mesmer_created:P}}
 type Submission = Budget & Pick<Options,"model_id"|"detectors"|"locked_terms"|"max_rerolls"|"best_of"|
+  "rewrite_scope"|"assignment_safe"|"consensus_gate"|"cross_model_escalation"|
   "strict_preservation"|"verify_strict"|"acceptance_policy"|"reading_level"|"target_human_prob"> &
   {operation:"rewrite"|"analyze"|"revise_sections"|"rewrite_docx"|"rewrite_batch",
    text?:string,items?:Item[],docx_base64?:string,target_paragraphs?:number[],strip_images?:boolean,
    strip_page_breaks?:boolean,format_preset?:Format,idempotency_key?:string,response_level?:"summary"|"diagnostic"|"full"}
 type JobState = "queued"|"running"|"cancelling"|"completed"|"review_required"|"cancelled"|"error"
 type Admission = {job_id:string,status:JobState,estimated_wait_s:number}
-type Summary = {id?:string,status?:string,issues?:string[],seconds?:number,word_count?:number,
+type Summary = {preflight?:Preflight,escalated_model_id?:ModelId|null,id?:string,status?:string,issues?:string[],seconds?:number,word_count?:number,
   strict_9b_skip_reason?:string|null,strict_9b_device_used?:string|null,detector_model_used?:DetectorId,humanized_text?:string,text?:string,
   output_filename?:string,artifact_id?:string,items?:Summary[],verdict:Verdict|null,probs:Score["probs"]|null,
   statistics?:Stats|null,detectors?:Partial<Record<DetectorId,Pick<Score,"device"|"status"|"verdict"|"probs"|"reason">>>}

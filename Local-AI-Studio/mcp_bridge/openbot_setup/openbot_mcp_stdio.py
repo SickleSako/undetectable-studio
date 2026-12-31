@@ -51,9 +51,16 @@ def submit_job(
     idempotency_key: str,
     text: Optional[str] = None,
     options: Optional[dict] = None,
+    rewrite_scope: Optional[Literal["all", "flagged_only"]] = None,
+    assignment_safe: Optional[bool] = None,
+    consensus_gate: Optional[bool] = None,
+    cross_model_escalation: Optional[bool] = None,
 ) -> dict:
     """Queue once. Put items, docx_base64 or rewrite settings in options."""
     payload = dict(options or {}, operation=operation, idempotency_key=idempotency_key)
+    settings = dict(rewrite_scope=rewrite_scope, assignment_safe=assignment_safe,
+                    consensus_gate=consensus_gate, cross_model_escalation=cross_model_escalation)
+    payload.update({k: v for k, v in settings.items() if v is not None})
     if text is not None:
         payload["text"] = text
     return call("jobs", payload)

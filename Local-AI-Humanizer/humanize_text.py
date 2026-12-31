@@ -72,6 +72,12 @@ def is_server_healthy(url: str, timeout: float = 1.5) -> bool:
         return False
 
 
+def parallel_slots(ctx_size: int) -> int:
+    if ctx_size <= 0:
+        raise ValueError("ctx_size must be positive")
+    return 2 if ctx_size <= 8192 else 1
+
+
 def launch_llama_server(model_path: Path, port: int, ctx_size: int = 8192) -> subprocess.Popen:
     server_exe = BIN_DIR / "llama-server.exe"
     if not server_exe.exists():
@@ -81,6 +87,7 @@ def launch_llama_server(model_path: Path, port: int, ctx_size: int = 8192) -> su
 
     env = dict(os.environ)
     env["PATH"] = f"{BIN_DIR};{env.get('PATH', '')}"
+    slots = parallel_slots(ctx_size)
     cmd = [
         str(server_exe),
         "--model",
@@ -90,9 +97,9 @@ def launch_llama_server(model_path: Path, port: int, ctx_size: int = 8192) -> su
         "--port",
         str(port),
         "-c",
-        str(ctx_size),
+        str(ctx_size * slots),
         "-np",
-        "1",
+        str(slots),
         "-ngl",
         "99",
         "-fa",

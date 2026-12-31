@@ -59,6 +59,8 @@ function display() {
   }
   $("reading").value = p.level;
   $("strict").checked = p.strict;
+  $("consensus").checked = p.consensusGate;
+  $("escalate").checked = p.crossModelEscalation;
   for (const node of all("[data-model]")) {
     const active = node.dataset.model === p.model;
     node.setAttribute("aria-pressed",String(active));
@@ -93,6 +95,8 @@ export function initModels() {
       prefer(key,value);
     });
   }
+  $("consensus").addEventListener("change",e=>prefer("consensusGate",e.target.checked));
+  $("escalate").addEventListener("change",e=>prefer("crossModelEscalation",e.target.checked));
   $("strict").addEventListener("change",e=>{
     $("batch-strict").checked = e.target.checked;
     prefer("strict",e.target.checked);

@@ -75,6 +75,41 @@ function detectorCard(id,score,data) {
   if (before) card.append(el("p","Before · " + pct(human(before)) + " human"));
   return card;
 }
+export function preflightCard(check, compact = false) {
+  const card = el("section",null,compact ? "preflight compact" : "preflight metric");
+  const header = el("div",null,"row wrap");
+  const [verdict,tone] = check.judge_verdict === "approve" ? ["Approved","good"] :
+    check.judge_verdict === "reject" ? ["Rejected","error"] : ["Review","warn"];
+  header.append(el("h3",compact ? "Judge" : "Judge & Preflight"),el("span",verdict,"verdict " + tone));
+  const metrics = el("dl");
+  function metric(label,value,cls) {
+    const cell = el("div");
+    cell.append(el("dt",label),el("dd",value,cls));
+    metrics.append(cell);
+  }
+  metric("Meaning",pct(check.meaning_score));
+  metric("AI tells",check.ai_tell_count);
+  const kept = check.sections_preserved_human;
+  if (compact) metric("Kept human",kept);
+  else metric("Entities",check.entities_ok ? "Intact" : "Check",check.entities_ok ? "good" : "warn");
+  card.append(header,metrics);
+  if (!compact) {
+    const sections = el("div",null,"section-count");
+    sections.append(el("small","Sections"),check.sections_rewritten + "/" + check.sections_total + " rewritten" +
+      (kept > 0 ? " · " + kept + " kept human" : ""));
+    card.append(sections);
+  }
+  const consensus = check.detector_consensus;
+  if (consensus?.enabled) card.append(el("small","Consensus: " + (consensus.passed ? "Passed" : "Review"),
+    consensus.passed ? "good" : "warn"));
+  const id = check.escalated_model_id;
+  if (id && !compact) {
+    const name = state.registry?.humanizers.find(model=>model.id === id)?.display_name ??
+      (id === "smaug-humanizer-12b" ? "Smaug Humanizer 12B" : "Humanizer 12B");
+    card.append(el("span","Escalated: " + name,"tag"));
+  }
+  return card;
+}
 function renderScores() {
   const {score,review,source,draft,budget,stale} = state.doc;
   const byModel = scores(score);
@@ -98,6 +133,8 @@ function renderScores() {
   for (const issue of problems) gate.append(el("p",issue,"warn"));
   gate.open = !!problems.length;
   $("scores").append(detail,gate);
+  const preflight = score?.preflight ?? review?.preflight;
+  if (preflight && !stale && draft) $("scores").append(preflightCard(preflight));
 }
 
 let selected = null;

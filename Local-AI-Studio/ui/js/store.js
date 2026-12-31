@@ -1,7 +1,8 @@
 const defaults = {
   model:"humanizer-12b", level:"default", theme:"dark", size:16, ctx:4096,
   primary:"4b", detectors:["4b"], strict:false, best:2, seed:42, folder:"",
-  retention:60, private:false, quotes:true, citations:true, works:true
+  retention:60, private:false, quotes:true, citations:true, works:true,
+  assignmentSafe:false, flaggedOnly:false, consensusGate:false, crossModelEscalation:false
 };
 export const bounds = {size:[13,24],ctx:[512,131072],best:[1,6],seed:[0,2147483647],retention:[1,500]};
 const choices = {
@@ -98,5 +99,7 @@ export function options(strict = state.prefs.strict) {
   return {...detectionOptions(), model_id:p.model, reading_level:p.level, ctx_size:p.ctx,
     seed:p.seed, best_of:p.best, strict_preservation:true, preserve_quotes:p.quotes,
     preserve_citations:p.citations, verify_strict:strict,
+    assignment_safe:p.assignmentSafe, rewrite_scope:p.flaggedOnly ? "flagged_only" : "all",
+    consensus_gate:p.consensusGate, cross_model_escalation:p.crossModelEscalation,
     acceptance_policy:strict ? "require_strict" : "primary_only"};
 }

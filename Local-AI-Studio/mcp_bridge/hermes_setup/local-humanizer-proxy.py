@@ -54,6 +54,10 @@ _CACHE_LOCK = threading.Lock()
 _CACHED_TOOLS: Optional[List[Dict[str, Any]]] = None
 
 REWRITE_OPTIONS = {
+    "rewrite_scope": {"type": "string", "default": "all", "enum": ["all", "flagged_only"]},
+    "assignment_safe": {"type": "boolean", "default": False},
+    "consensus_gate": {"type": "boolean", "default": False},
+    "cross_model_escalation": {"type": "boolean", "default": False},
     "min_words": {"type": "integer"},
     "max_words": {"type": "integer"},
     "target_words": {"type": "integer"},
@@ -552,7 +556,7 @@ class ResilienceProxyHandler(BaseHTTPRequestHandler):
                     "resident_gpu_model": "offline",
                     "busy": False,
                     "queue_depth": 0,
-                    "message": "Windows GPU bridge (local workstation) is currently offline or asleep.",
+                    "message": "Windows GPU bridge (windows-gpu-host) is currently offline or asleep.",
                 }
                 self._send_mcp_rpc(
                     {
@@ -572,7 +576,7 @@ class ResilienceProxyHandler(BaseHTTPRequestHandler):
                 "windows_bridge_online": False,
                 "tool": tool_name,
                 "error": (
-                    "Windows GPU bridge (local workstation) is currently offline or asleep. "
+                    "Windows GPU bridge (windows-gpu-host) is currently offline or asleep. "
                     "Save your raw drafts to disk and ask the user to wake/start their Windows PC. "
                     "Do NOT submit unhumanized AI text."
                 ),
@@ -692,7 +696,7 @@ class ResilienceProxyHandler(BaseHTTPRequestHandler):
             {
                 "bridge_offline": True,
                 "windows_bridge_online": False,
-                "error": "Windows GPU bridge (local workstation) is currently offline or asleep.",
+                "error": "Windows GPU bridge (windows-gpu-host) is currently offline or asleep.",
             },
         )
 

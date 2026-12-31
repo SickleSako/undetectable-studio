@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import sys
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -303,17 +304,26 @@ def prose_only(doc):
 
 
 def plan_docx(
-    doc, planner: T.Planner
+    doc, planner: T.Planner, *, assignment_safe: bool = False
 ) -> Tuple[List[T.Unit], Dict[int, Tuple[object, List[int], str, bool]], Counter, List[int]]:
     """Plan which .docx paragraphs are prose to rewrite vs headings/metadata/notes/graphics."""
     units: List[T.Unit] = []
     targets: Dict[int, Tuple[object, List[int], str, bool]] = {}
     kept: Counter = Counter()
     heading_indices: List[int] = []
+    if assignment_safe:
+        from validation import is_assignment_protected_block
+
     kinds = {node: kind for node, kind, _ in classify(doc)}
+    block_index = -1
     for idx, p in enumerate(doc.paragraphs):
         stripped = p.text.strip()
         kind = kinds[p._p]
+        if stripped:
+            block_index += 1
+        if assignment_safe and is_assignment_protected_block(stripped, block_index):
+            kept["assignment"] += 1
+            continue
         if kind != "body":
             if kind == "heading_or_meta":
                 heading_indices.append(idx)
@@ -366,6 +376,9 @@ def plan_docx(
                     raw = cp.text or ""
                     stripped = raw.strip()
                     if not stripped:
+                        continue
+                    if assignment_safe and is_assignment_protected_block(stripped, cp_idx):
+                        kept["assignment"] += 1
                         continue
                     if _has_drawing(cp):
                         kept["graphic"] += 1
@@ -428,7 +441,7 @@ def _apply_clean_table_borders(tbl) -> None:
         tblPr.append(borders)
 
 
-def _apply_academic_preset(doc, preset: str) -> None:
+def _apply_academic_preset(doc, preset: str, preserve_text: bool = False) -> None:
     """Enforce strict MLA or APA 7th Word formatting (TNR 12pt, 1\" margins, 2.0 double spacing, 0.5\" indents)."""
     is_mla = preset == "mla"
     _set_academic_margins(doc)
@@ -511,7 +524,7 @@ def _apply_academic_preset(doc, preset: str) -> None:
 
         for r in p._p.findall(qn("w:r")):
             t_el = r.find(qn("w:t"))
-            if t_el is not None and t_el.text and "\u2014" in t_el.text:
+            if not preserve_text and t_el is not None and t_el.text and "\u2014" in t_el.text:
                 t_el.text = normalize_source_prose(t_el.text, strip=False)
             _strip_run_ai_styling(
                 r,
@@ -534,7 +547,7 @@ def _apply_academic_preset(doc, preset: str) -> None:
                         _remove_child_tags(cppr, ("w:shd", "w:pBdr"))
                     for cr in cp._p.findall(qn("w:r")):
                         t_el = cr.find(qn("w:t"))
-                        if t_el is not None and t_el.text and "\u2014" in t_el.text:
+                        if not preserve_text and t_el is not None and t_el.text and "\u2014" in t_el.text:
                             t_el.text = normalize_source_prose(t_el.text, strip=False)
                         _strip_run_ai_styling(
                             cr,
@@ -546,7 +559,8 @@ def _apply_academic_preset(doc, preset: str) -> None:
 
 
 def clean_docx_formatting(
-    doc, strip_images: bool = False, format_preset: str = "strip_ai", strip_page_breaks: bool = False
+    doc, strip_images: bool = False, format_preset: str = "strip_ai", strip_page_breaks: bool = False,
+    *, preserve_text: bool = False,
 ) -> None:
     """Apply the selected Word formatting preset ('preserve' | 'strip_ai' | 'mla' | 'apa' | 'clean')."""
     preset = resolve_format_preset(format_preset, clean_format=True)
@@ -568,7 +582,7 @@ def clean_docx_formatting(
                 _remove_child_tags(ppr, ("w:pBdr", "w:shd"))
             for r in p._p.findall(qn("w:r")):
                 t_el = r.find(qn("w:t"))
-                if t_el is not None and t_el.text and "\u2014" in t_el.text:
+                if not preserve_text and t_el is not None and t_el.text and "\u2014" in t_el.text:
                     t_el.text = normalize_source_prose(t_el.text, strip=False)
                 _strip_run_ai_only(r)
         for tbl in doc.tables:
@@ -586,13 +600,13 @@ def clean_docx_formatting(
                             _remove_child_tags(cppr, ("w:pBdr", "w:shd"))
                         for cr in cp._p.findall(qn("w:r")):
                             t_el = cr.find(qn("w:t"))
-                            if t_el is not None and t_el.text and "\u2014" in t_el.text:
+                            if not preserve_text and t_el is not None and t_el.text and "\u2014" in t_el.text:
                                 t_el.text = normalize_source_prose(t_el.text, strip=False)
                             _strip_run_ai_only(cr)
         return
 
     if preset in ("mla", "apa"):
-        _apply_academic_preset(doc, preset)
+        _apply_academic_preset(doc, preset, preserve_text)
         return
 
     # Legacy 'clean' preset: full Calibri 11pt reset for messy raw AI drafts
@@ -629,7 +643,7 @@ def clean_docx_formatting(
 
         for r in p._p.findall(qn("w:r")):
             t_el = r.find(qn("w:t"))
-            if t_el is not None and t_el.text:
+            if not preserve_text and t_el is not None and t_el.text:
                 if is_head or is_meta or is_note:
                     t_el.text = clean_title_punct(t_el.text, strip=False)
             _strip_run_ai_styling(
@@ -659,7 +673,7 @@ def clean_docx_formatting(
                         _remove_child_tags(cppr, ("w:shd", "w:pBdr"))
                     for cr in cp._p.findall(qn("w:r")):
                         t_el = cr.find(qn("w:t"))
-                        if t_el is not None and t_el.text:
+                        if not preserve_text and t_el is not None and t_el.text:
                             t_el.text = normalize_source_prose(t_el.text, strip=False)
                         _strip_run_ai_styling(
                             cr,
@@ -668,6 +682,57 @@ def clean_docx_formatting(
                             font_name="Calibri",
                             size_pt=10.5,
                         )
+
+
+def _inline_runs(p, runs, text):
+    """Build replacement XML off-tree. Leave hyperlinks, fields and anchors to the existing mapper."""
+    from docx.text.run import Run
+
+    if len(runs) < 2 or any(el.tag not in (qn("w:pPr"), qn("w:r")) for el in p._p):
+        return None
+    if len(p.runs) != len(runs) or any(
+        child.tag not in (qn("w:t"), qn("w:rPr")) for run in runs for child in run._r
+    ):
+        return None
+    def style(run):
+        return run._r.rPr.xml if run._r.rPr is not None else ""
+
+    # Choose the predominant plain style, even when a title or font override opens the paragraph.
+    plain = [r for r in runs if not (r.bold or r.italic or r.underline or r._r.xpath("./w:rPr/w:rStyle"))]
+    if not plain:
+        return None
+    weights = Counter()
+    for run in plain:
+        weights[style(run)] += len(run.text)
+    base_style = weights.most_common(1)[0][0]
+    base = next(r for r in plain if style(r) == base_style)
+    spans = []
+    for run in runs:
+        phrase = run.text.strip()
+        if not phrase or style(run) == base_style:
+            continue
+        for match in re.finditer(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text):
+            a, b = match.span()
+            if all(b <= left or a >= right for left, right, _ in spans):
+                spans.append((a, b, run))
+                break
+    if not spans:
+        return None
+    result = []
+
+    def add(template, value):
+        if value:
+            clone = Run(deepcopy(template._r), p)
+            clone.text = value
+            result.append(clone)
+
+    cursor = 0
+    for start, end, run in sorted(spans):
+        add(base, text[cursor:start])
+        add(run, text[start:end])
+        cursor = end
+    add(base, text[cursor:])
+    return result if "".join(r.text for r in result) == text else None
 
 
 def apply_docx_rewrites(
@@ -685,7 +750,20 @@ def apply_docx_rewrites(
         runs = [Run(r, p) for r in p._p.xpath("./w:r | ./w:hyperlink/w:r") if r.find(qn("w:t")) is not None]
         if new_text == p.text.strip():
             continue
-        replace_runs(runs, new_text)
+        if _has_drawing(p) or not _plain_runs(p):
+            continue
+        try:
+            rebuilt = _inline_runs(p, runs, new_text)
+        except (AttributeError, TypeError, ValueError, IndexError):
+            rebuilt = None
+        if rebuilt:
+            for run in rebuilt:
+                runs[0]._r.addprevious(run._r)
+            for old in runs:
+                p._p.remove(old._r)
+            runs = rebuilt
+        else:
+            replace_runs(runs, new_text)
         for r in runs:
             if preset == "clean":
                 _strip_run_ai_styling(
