@@ -610,7 +610,7 @@ fn main() {
             restart_mcp_bridge,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Local AI Studio");
+        .expect("error while building Undetectable Studio");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {

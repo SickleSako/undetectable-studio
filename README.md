@@ -1,14 +1,20 @@
-# Local AI Studio
+<p align="center">
+  <img src="docs/icon.png" alt="Undetectable Studio" width="84" />
+</p>
 
-An offline Windows desktop application (**Tauri v2 — Rust + WebView2**) and hardened loopback **MCP bridge** combining local 12B GGUF neural humanizers (**Humanizer-12B Q6_K** and **Smaug-Humanizer 12B Q6_K**) with multi-detector AI verification (**Mesmer 4B / 9B INT8** + **Desklib Academic DeBERTa-v3-large**), factual/citation/word-budget preservation gates, and non-destructive `.docx` processing.
+<h1 align="center">Undetectable Studio</h1>
+
+<p align="center">
+  Offline Windows desktop studio (<strong>Tauri v2 — Rust + WebView2</strong>) &amp; loopback <strong>MCP bridge</strong> for local 12B AI humanization (Humanizer-12B, Smaug-Humanizer) and multi-detector verification (Mesmer 4B/9B, Desklib Academic).
+</p>
 
 Everything runs **100% locally on your GPU** — no cloud APIs, no subscriptions, and no text ever leaves your machine.
 
-![Local AI Studio OLED Workspace](docs/studio.png)
+![Undetectable Studio Workspace](docs/studio.png)
 
 ## Highlights
 
-- **OLED-First Studio Workspace:** Side-by-side **Source** and **Draft** editors with Dark OLED, Light, and High-Contrast themes, Focus Mode, Web Worker **Word Diff**, **Sentence Heatmap**, and a **Sentence Inspector** with 3× alternative rerolls and one-click phrase locking.
+- **Clean Studio Workspace:** Side-by-side **Source** and **Draft** editors with Dark, Light, and High-Contrast themes, Focus Mode, Web Worker **Word Diff**, **Sentence Heatmap**, and a **Sentence Inspector** with 3× alternative rerolls and one-click phrase locking.
 - **Multi-Model Humanizer & Detector Switching:**
   - **Humanizers:** `Humanizer-12B Q6_K` (`humanizer-12b`) and `Smaug-Humanizer 12B Q6_K` (`smaug-humanizer-12b`, chat-instructed with reading-level control).
   - **Detectors:** `Mesmer 4B INT8` (`4b`, sentence-level heatmap), `Mesmer 9B INT8` (`9b`, optional strict acceptance gate), and `Desklib Academic v1.01` (`desklib`, DeBERTa-v3-large academic classifier).
